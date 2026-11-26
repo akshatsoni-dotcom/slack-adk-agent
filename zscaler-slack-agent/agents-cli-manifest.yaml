@@ -1,0 +1,14 @@
+# Makes this folder an Agents CLI project, so `agents-cli deploy` and
+# `agents-cli info` work here. Same format `agents-cli create` generates.
+#
+# We keep our own Dockerfile (Slack worker), so `agents-cli deploy` builds
+# that image: it runs `gcloud run deploy --source .` under the hood.
+name: "tech-scout"
+agent_directory: "tech_scout"
+region: "us-central1"
+base_template: "adk"
+language: "python"
+create_params:
+  deployment_target: "cloud_run"
+  session_type: "in_memory"
+  cicd_runner: "skip"

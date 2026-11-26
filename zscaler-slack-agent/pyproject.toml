@@ -1,0 +1,6 @@
+# Metadata only. Dependencies live in requirements.txt (the Dockerfile uses it).
+# `agents-cli deploy` reads the version below and sets it as AGENT_VERSION.
+[project]
+name = "tech-scout"
+version = "1.0.0"
+requires-python = ">=3.11"

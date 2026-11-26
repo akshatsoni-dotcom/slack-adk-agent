@@ -89,7 +89,9 @@ zscaler-slack-agent/
 ├── run_local.py                 # one-shot terminal run, prints each step
 ├── tests/test_offline.py        # fast tests, no network
 ├── scripts/                     # deploy / start / stop / delete / logs
-├── Dockerfile
+├── agents-cli-manifest.yaml     # makes this an Agents CLI project (agents-cli deploy / info)
+├── pyproject.toml               # metadata only (version -> AGENT_VERSION); deps are in requirements.txt
+├── Dockerfile                   # Slack worker image (agents-cli deploy builds this)
 ├── requirements.txt
 └── .env.example
 ```
@@ -102,7 +104,8 @@ zscaler-slack-agent/
   project has APIs enabled, the participant group has its roles, and the
   `adk-workshop-runtime` service account exists.
 - The workstation setup from the **Participant Pre-read**: Python 3.10+, `uv`,
-  `gcloud`, and `gcloud auth application-default login`.
+  `gcloud`, `gcloud auth application-default login`, and Agents CLI
+  (`uv tool install google-agents-cli`).
 - For Slack: a test workspace and the `adk-slack-agent` app, with scopes
   `app_mentions:read`, `chat:write`, `im:history`, `im:read`, events
   `app_mention` and `message.im`, Socket Mode on, and both tokens.
@@ -136,10 +139,13 @@ adk web          # open http://localhost:8000 and pick "tech_scout"
 python -m pytest -q
 ```
 
-This repo uses the plain `adk` CLI, which comes with `google-adk`.
-`agents-cli playground` / `run` / `deploy` only work in a project that
-`agents-cli create` scaffolded. To use them, create a project and copy
-`tech_scout/` into its agent folder; the agent code doesn't change.
+For local runs, use the plain `adk` CLI, which comes with `google-adk`.
+This repo started from an `agents-cli create` scaffold (see
+`../agents-cli-scaffold/`). It keeps the scaffold's `agents-cli-manifest.yaml`,
+so `agents-cli info` and `agents-cli deploy` work here. It replaces the
+scaffold's FastAPI server with a Slack worker, so `agents-cli playground` and
+`agents-cli run` (which talk to that server) aren't used. `adk web` and
+`run_local.py` cover the same ground.
 
 ## 2. Connect Slack (still on your laptop)
 
@@ -158,22 +164,32 @@ Set `WORKSHOP_NAME` in `.env` (for example `jdoe`) so your service is
 `tech-scout-jdoe`, then:
 
 ```bash
-./scripts/deploy.sh     # builds with Cloud Build and deploys (~3-5 min)
-./scripts/logs.sh       # tail logs: look for "🔧 scout_coordinator called …"
-./scripts/stop.sh       # scale to zero when you're done (no compute cost)
-./scripts/start.sh      # bring it back before a demo
-./scripts/delete.sh     # remove the service
+./scripts/deploy.sh --dry-run   # show the exact gcloud command; secrets print as ***
+./scripts/deploy.sh             # deploy with agents-cli (Cloud Build + Cloud Run, ~3-5 min)
+./scripts/logs.sh               # tail logs: look for "🔧 scout_coordinator called …"
+./scripts/stop.sh               # scale to zero when you're done (no compute cost)
+./scripts/start.sh              # bring it back before a demo
+./scripts/delete.sh             # remove the service
+
+DEPLOY_WITH=gcloud ./scripts/deploy.sh   # fallback without agents-cli, same result
 ```
+
+`deploy.sh` wraps `agents-cli deploy` (install it with
+`uv tool install google-agents-cli`). Under the hood that runs
+`gcloud run deploy --source .`, so Cloud Build builds **this repo's
+Dockerfile**. Agents CLI copies every value in `.env` into the service's
+environment variables, which is how the Slack tokens get there.
 
 What `deploy.sh` sets, and why:
 
-| Flag | Why |
+| Setting | Why |
 |---|---|
-| `--service-account adk-workshop-runtime@…` | Least privilege: the agent can only call Gemini and write logs |
+| `--service-account adk-workshop-runtime@…` | Least privilege: the agent can only call Gemini and write logs. **Agents CLI sets no service account by default**, so without this the service would run as the Compute Engine default account. |
 | `--no-allow-unauthenticated` | Nothing calls the service from outside; Socket Mode is outbound only |
-| `--min-instances 1 --max-instances 1` | One instance stays up to hold the Slack WebSocket. Only one, because sessions are in memory: with two, a thread's follow-up could reach the instance that doesn't have its history. (Slack sends each event to only one open connection, so more instances wouldn't mean duplicate replies.) |
+| `--min-instances 1 --max-instances 1` | One instance stays up to hold the Slack WebSocket. Only one, because sessions are in memory: with two, a thread's follow-up could reach the instance that doesn't have its history. (Slack sends each event to only one open connection, so more instances wouldn't mean duplicate replies.) Agents CLI's default maximum is 10. |
 | `--no-cpu-throttling` | Keeps the CPU on outside HTTP requests, so the WebSocket and agent runs keep working |
-| `--env-vars-file` | Passes config and tokens without shell-escaping problems |
+| `--memory 1Gi` | Plenty for this agent; the Agents CLI default is 4Gi |
+| `--service-name tech-scout-<WORKSHOP_NAME>` | One service per participant |
 
 > Stop your service after the session: `min-instances 1` with CPU always on is billed continuously.
 
