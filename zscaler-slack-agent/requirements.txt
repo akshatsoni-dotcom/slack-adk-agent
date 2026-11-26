@@ -1,0 +1,5 @@
+# Pinned to the versions this repo was tested with (Nov 2026).
+google-adk[mcp]==2.15.1   # ADK + MCP client support (Skills need ADK Python >= 1.25)
+slack-bolt==1.30.0        # Slack app framework (Socket Mode)
+aiohttp==3.14.5           # async HTTP: Slack Socket Mode client + Cloud Run health server
+python-dotenv==1.2.4      # loads .env locally (Cloud Run uses real env vars)
